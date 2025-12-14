@@ -1,25 +1,32 @@
 const Post = require("../models/Post");
 const User = require("../models/User");   
 
+// CREATE POST
 exports.createPost = async (req, res) => {
   try {
-    const { imageUrl, caption } = req.body;
+    console.log("req.file:", req.file);   // check if file is received
+    console.log("req.body:", req.body);   // check caption
+
+    const { caption } = req.body;
+
+    
+    const imageUrl = req.body.imageUrl || (req.file ? `/uploads/${req.file.filename}` : null);
 
     if (!imageUrl || !caption) {
       return res.status(400).json({ message: "Image URL and caption are required" });
     }
 
-    const post = await Post.create({
+    let post = await Post.create({
       imageUrl,
       caption,
       author: req.user.userId,
     });
 
-    res.status(201).json({
-      message: "Post created successfully",
-      post,
-    });
+    post = await Post.findById(post._id).populate("author", "username");
+
+    res.status(201).json({ message: "Post created successfully", post });
   } catch (error) {
+    console.error("Create Post Error:", error);
     res.status(500).json({ message: "Failed to create post" });
   }
 };
@@ -125,7 +132,9 @@ exports.getFeed = async (req, res) => {
     const followingIds = user.following || [];
     console.log("followingIds:", followingIds);
 
-    const posts = await Post.find({ author: { $in: followingIds } })
+    // include user's own posts as well
+    const ids = [...followingIds, userId];
+    const posts = await Post.find({ author: { $in: ids } })
       .sort({ createdAt: -1 })
       .populate("author", "username");
 
@@ -134,6 +143,58 @@ exports.getFeed = async (req, res) => {
   } catch (error) {
     console.error("Feed error:", error); // check console for real error
     res.status(500).json({ message: "Failed to load feed" });
+  }
+};
+
+
+exports.getAllPosts = async (req, res) => {
+  try {
+    const posts = await Post.find()
+      .sort({ createdAt: -1 })
+      .populate("author", "username profileImage");
+
+    res.json(posts);
+  } catch (error) {
+    console.error("Get all posts error:", error);
+    res.status(500).json({ message: "Failed to load posts" });
+  }
+};
+
+
+exports.getPostById = async (req, res) => {
+  try {
+    const post = await Post.findById(req.params.id)
+      .populate("author", "username")
+      .populate("comments.user", "username");
+
+    if (!post) return res.status(404).json({ message: "Post not found" });
+
+    res.json(post);
+  } catch (error) {
+    res.status(500).json({ message: "Failed to load post" });
+  }
+};
+
+
+
+exports.deletePost = async (req, res) => {
+  try {
+    const postId = req.params.id;
+    const userId = req.user.userId;
+
+    const post = await Post.findById(postId);
+    if (!post) return res.status(404).json({ message: 'Post not found' });
+
+    if (post.author.toString() !== userId) {
+      return res.status(403).json({ message: 'Not authorized to delete this post' });
+    }
+
+    await Post.findByIdAndDelete(postId);
+
+    res.json({ message: 'Post deleted' });
+  } catch (err) {
+    console.error('Delete post error:', err);
+    res.status(500).json({ message: 'Failed to delete post' });
   }
 };
 
